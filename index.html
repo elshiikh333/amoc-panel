@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>لوحة AMOC</title>
+<style>
+:root{--bg:#0f141a;--card:#1a222c;--line:#2a3542;--txt:#e8eef4;--dim:#93a3b3;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:system-ui,'Segoe UI',Tahoma,sans-serif;font-size:14px;line-height:1.45;min-height:100dvh}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;font-weight:600}
+header .who{margin-inline-start:auto;font-size:12px;color:var(--dim);max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header button{flex:none}
+main{padding:8px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
+label{display:block;font-size:12px;color:var(--dim);margin:8px 0 3px}
+input,select{width:100%;background:#10171f;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px 10px;font-size:15px;font-family:inherit}
+input:focus{outline:none;border-color:var(--acc)}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;font-family:inherit;cursor:pointer;min-height:38px}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{min-width:0}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;background:var(--card);border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:6px 12px;font-size:13px;min-height:32px}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.msg{font-size:12px;min-height:16px;margin-top:6px}
+.msg.err{color:var(--bad)}.msg.ok{color:var(--ok)}
+.small{font-size:12px;color:var(--dim)}
+.hidden{display:none!important}
+#sug{position:absolute;inset-inline:0;top:100%;background:#10171f;border:1px solid var(--line);border-radius:8px;margin-top:3px;z-index:9;overflow:hidden}
+#sug div{padding:9px 10px;font-size:14px;cursor:pointer;border-bottom:1px solid var(--line)}
+#sug div:last-child{border-bottom:0}
+#sug div:active{background:var(--acc)}
+.rel{position:relative}
+pre{direction:ltr;text-align:left;background:#10171f;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11px;overflow:auto;max-height:200px;white-space:pre-wrap;word-break:break-all}
+</style>
+</head>
+<body>
+<header>
+  <h1>لوحة AMOC</h1>
+  <span class="who" id="who"></span>
+  <button class="ghost hidden" id="btnOut" type="button">خروج</button>
+</header>
+<main>
+  <!-- Phase 1: login -->
+  <section id="loginCard" class="card">
+    <div class="rel">
+      <label for="u">اسم المستخدم</label>
+      <input id="u" autocomplete="off" inputmode="text" placeholder="اكتب أول حرفين من الاسم">
+      <div id="sug" class="hidden"></div>
+    </div>
+    <label for="p">كلمة السر</label>
+    <input id="p" type="password" autocomplete="current-password">
+    <label class="row" style="margin-top:10px;font-size:13px;color:var(--txt)">
+      <input id="remember" type="checkbox" style="width:auto"> تذكرني على هذا الجهاز
+    </label>
+    <div class="row" style="margin-top:10px">
+      <button id="btnLogin" type="button" style="flex:1">دخول</button>
+    </div>
+    <div class="msg" id="loginMsg"></div>
+  </section>
+
+  <!-- Phase 0: smoke test -->
+  <section id="smokeCard" class="card">
+    <div class="row">
+      <button class="ghost" id="btnSmoke" type="button">اختبار الاتصال بالخادم</button>
+      <span class="small" id="smokeState"></span>
+    </div>
+    <pre id="smokeOut" class="hidden"></pre>
+  </section>
+
+  <!-- Views mount here in later phases -->
+  <nav class="chips hidden" id="nav"></nav>
+  <section id="view"></section>
+</main>
+<script>
+'use strict';
+var API='https://script.google.com/macros/s/AKfycbwSEcg2wmq8TqPPB4-NtHeVL85FICW4KlmB5vonjE2A8atCnuxBjyWJtt2NHp0SEjQUfQ/exec';
+function $(id){return document.getElementById(id)}
+function api(fn,args){
+  return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:fn,args:args||[]})})
+    .then(function(r){return r.text()}).then(function(t){try{return JSON.parse(t)}catch(e){return {ok:false,error:'bad-json',raw:t.slice(0,300)}}});
+}
+/* smoke test */
+$('btnSmoke').addEventListener('click',function(){
+  var st=$('smokeState'),out=$('smokeOut');
+  st.textContent='...جارٍ الاختبار';out.classList.add('hidden');
+  var t0=Date.now();
+  api('suggestUsernames',['عم']).then(function(res){
+    st.textContent=(res&&res.ok?'نجح':'فشل')+' في '+(Date.now()-t0)+'ms';
+    out.textContent=JSON.stringify(res,null,2);out.classList.remove('hidden');
+  }).catch(function(e){
+    st.textContent='فشل الشبكة';out.textContent=String(e);out.classList.remove('hidden');
+  });
+});
+/* username suggestions (>=2 chars, server-side) */
+var sugT=null;
+$('u').addEventListener('input',function(){
+  var q=$('u').value.trim(),box=$('sug');
+  clearTimeout(sugT);
+  if(q.length<2){box.classList.add('hidden');box.innerHTML='';return}
+  sugT=setTimeout(function(){
+    api('suggestUsernames',[q]).then(function(res){
+      var list=(res&&res.ok&&res.data&&res.data.names)||[];
+      if(!list.length){box.classList.add('hidden');box.innerHTML='';return}
+      box.innerHTML='';
+      list.forEach(function(n){
+        var d=document.createElement('div');d.textContent=n;
+        d.addEventListener('click',function(){$('u').value=n;box.classList.add('hidden');box.innerHTML=''});
+        box.appendChild(d);
+      });
+      box.classList.remove('hidden');
+    }).catch(function(){box.classList.add('hidden')});
+  },250);
+});
+document.addEventListener('click',function(e){if(!e.target.closest('.rel')){$('sug').classList.add('hidden')}});
+/* login */
+$('btnLogin').addEventListener('click',function(){
+  var msg=$('loginMsg');msg.className='msg';msg.textContent='';
+  var u=$('u').value.trim(),p=$('p').value;
+  if(!u||!p){msg.className='msg err';msg.textContent='اكتب اسم المستخدم وكلمة السر';return}
+  $('btnLogin').disabled=true;
+  api('login',[u,p,$('remember').checked]).then(function(res){
+    $('btnLogin').disabled=false;
+    if(res&&res.ok){
+      msg.className='msg ok';msg.textContent='تم الدخول';
+      $('who').textContent=u;$('btnOut').classList.remove('hidden');
+      $('loginCard').classList.add('hidden');
+    }else{
+      msg.className='msg err';msg.textContent=(res&&res.error)||'فشل الدخول';
+    }
+  }).catch(function(e){$('btnLogin').disabled=false;msg.className='msg err';msg.textContent='فشل الشبكة'});
+});
+$('btnOut').addEventListener('click',function(){
+  api('logout',[]).finally(function(){
+    $('who').textContent='';$('btnOut').classList.add('hidden');
+    $('loginCard').classList.remove('hidden');$('p').value='';
+  });
+});
+</script>
+</body>
+</html>
