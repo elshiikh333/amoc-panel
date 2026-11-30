@@ -104,7 +104,7 @@ $('u').addEventListener('input',function(){
   if(q.length<2){box.classList.add('hidden');box.innerHTML='';return}
   sugT=setTimeout(function(){
     api('suggestUsernames',[q]).then(function(res){
-      var list=(res&&res.ok&&res.data&&res.data.names)||[];
+      var list=(res&&res.ok&&res.names)||[];
       if(!list.length){box.classList.add('hidden');box.innerHTML='';return}
       box.innerHTML='';
       list.forEach(function(n){
