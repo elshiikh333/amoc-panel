@@ -116,7 +116,94 @@ var reqTick=null,reqRefresh=null,reqNoteFade=null;function reqNoteEl(){var el=do
 function reqLoadKeep(okMsg){var g=generation,t=token,m=$('reqStatus').textContent,c=$('reqStatus').className;rpc('getRequests',[t],function(d){if(g!==generation||t!==token)return;if(!d||!d.ok){fail();return}reqRender(d);if(okMsg)reqMsg(okMsg,true);else{$('reqStatus').textContent=m;$('reqStatus').className=c}},function(){})}
 $('reqType').onchange=reqToggleType;
 $('reqForm').onsubmit=function(e){e.preventDefault();if(reqState.busy||!token)return;reqState.busy=true;$('reqSend').disabled=true;reqMsg('');var g=generation,t=token,ty=$('reqType').value;var req={type:ty,date:$('reqDate').value,codes:$('reqCodes').value,reason:$('reqReason').value,toContract:$('reqTo').value,departure:$('reqDep').value,returnTime:$('reqRet').value};rpc('submitRequest',[t,req],function(d){reqState.busy=false;$('reqSend').disabled=false;if(g!==generation||t!==token)return;if(!d||!d.ok){reqMsg((d&&d.error)||'تعذّر إرسال الطلب.',false);return}$('reqCodes').value='';$('reqReason').value='';reqLoadKeep(d.message)},function(){reqState.busy=false;$('reqSend').disabled=false;if(g===generation&&t===token)reqMsg('تعذّر إرسال الطلب. راجع القائمة قبل إعادة المحاولة حتى لا يتكرر الطلب.',false)})};
-})();
+/* ===== منتقي تاريخ الطلب: كل أيام الشهر ظاهرة، ممنوع الكتابة، والنطاق مقفول ===== */
+;(function(){
+  var MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  var DOW=['س','ح','ن','ث','ر','خ','ج'];
+  function $(id){return document.getElementById(id);}
+  function p2(n){return String(n).length<2?'0'+n:String(n);}
+  function toISO(y,m,d){return y+'-'+p2(m+1)+'-'+p2(d);}
+  function parseISO(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||''));return m?{y:+m[1],m:+m[2]-1,d:+m[3]}:null;}
+  function fmt(s){var p=parseISO(s);return p?p2(p.d)+'/'+p2(p.m+1)+'/'+p.y:'اختر التاريخ';}
+  function bounds(){var h=$('reqDate')||{};var rs=reqState||{};return {min:h.min||rs.weekMin||'',max:h.max||''};}
+  function msg(t){try{reqMsg(t,false);}catch(e){var el=$('reqStatus');if(el){el.textContent=t;el.className='error';}}}
+  function sync(){var h=$('reqDate'),t=$('reqDateTxt');if(!h||!t)return;t.textContent=h.value?fmt(h.value):'اختر التاريخ';t.style.color=h.value?'#111':'#6b7280';}
+  function clamp(){var h=$('reqDate');if(!h)return;var b=bounds();if(!h.value){h.value=b.max||'';return;}if(b.min&&h.value<b.min)h.value=b.min;if(b.max&&h.value>b.max)h.value=b.max;}
+  function monthHasAllowed(y,m,b){var last=new Date(Date.UTC(y,m+1,0)).getUTCDate();var lo=toISO(y,m,1),hi=toISO(y,m,last);if(b.min&&hi<b.min)return false;if(b.max&&lo>b.max)return false;return true;}
+  var cur=null;
+  function render(){
+    var b=bounds(),h=$('reqDate'),sel=(h&&h.value)||b.max,p=parseISO(sel)||parseISO(b.max);
+    if(!p)return;
+    if(!cur)cur={y:p.y,m:p.m};
+    var y=cur.y,m=cur.m,grid=$('dpGrid');
+    $('dpTitle').textContent=MONTHS[m]+' '+y;
+    $('dpPrev').disabled=!monthHasAllowed(y,m-1<0?11:m-1,b);
+    $('dpNext').disabled=!monthHasAllowed(y,m+1>11?0:m+1,b);
+    if($('dpPrev').disabled===false){var py=m-1<0?11:m-1;/*noop*/}
+    var last=new Date(Date.UTC(y,m+1,0)).getUTCDate(),firstDow=new Date(Date.UTC(y,m,1)).getUTCDay();
+    var offset=(firstDow+1)%7;
+    var html='';
+    DOW.forEach(function(d){html+='<div class="dp-dow">'+d+'</div>';});
+    for(var i=0;i<offset;i++)html+='<div class="dp-cell dp-empty"></div>';
+    for(var day=1;day<=last;day++){
+      var dISO=toISO(y,m,day);
+      var ok=(!b.min||dISO>=b.min)&&(!b.max||dISO<=b.max);
+      var cls='dp-cell '+(ok?'dp-on':'dp-off');
+      if(b.max&&dISO===b.max)cls+=' dp-today';
+      if(h&&dISO===h.value)cls+=' dp-sel';
+      html+='<div class="'+cls+'" data-iso="'+dISO+'"'+(ok?'':' aria-disabled="true"')+'>'+day+'</div>';
+    }
+    grid.innerHTML=html;
+    $('dpHint').textContent='المسموح: '+(b.min?fmt(b.min):'—')+' إلى '+(b.max?fmt(b.max):'—');
+    Array.prototype.forEach.call(grid.querySelectorAll('.dp-on'),function(c){
+      c.addEventListener('click',function(){
+        var hh=$('reqDate');if(!hh)return;
+        hh.value=c.getAttribute('data-iso');sync();close();
+        try{reqMsg('');}catch(e){}
+      });
+    });
+  }
+  function open(){
+    var h=$('reqDate');if(!h)return;
+    var b=bounds();
+    if(!h.value&&b.max)h.value=b.max;
+    var p=parseISO(h.value)||parseISO(b.max);
+    cur=p?{y:p.y,m:p.m}:null;
+    $('dpSheet').classList.remove('hidden');
+    render();
+    setTimeout(function(){$('dpClose').focus();},30);
+  }
+  function close(){$('dpSheet').classList.add('hidden');}
+  function prevMonth(){var m=cur.m-1,y=cur.y;if(m<0){m=11;y--;}cur={y:y,m:m};render();}
+  function nextMonth(){var m=cur.m+1,y=cur.y;if(m>11){m=0;y++;}cur={y:y,m:m};render();}
+  function check(){
+    var h=$('reqDate'),b=bounds();
+    if(!h||!h.value){msg('اختر يوم الطلب أولًا.');return false;}
+    if((b.min&&h.value<b.min)||(b.max&&h.value>b.max)){
+      msg('التاريخ خارج النطاق المسموح ('+(b.min?fmt(b.min):'—')+' إلى '+(b.max?fmt(b.max):'—')+'). اختر يومًا من الأيام المتاحة.');
+      return false;
+    }
+    return true;
+  }
+  function init(){
+    if(!$('reqDateBtn')||!$('dpSheet'))return;
+    $('reqDateBtn').addEventListener('click',open);
+    $('dpClose').addEventListener('click',close);
+    $('dpPrev').addEventListener('click',prevMonth);
+    $('dpNext').addEventListener('click',nextMonth);
+    $('dpSheet').addEventListener('click',function(e){if(e.target&&e.target.id==='dpSheet')close();});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
+    var f=$('reqForm');
+    if(f&&f.onsubmit){var orig=f.onsubmit;f.onsubmit=function(e){
+      if(!check()){if(e){e.preventDefault();e.stopImmediatePropagation();}return false;}
+      return orig.apply(this,arguments);
+    };}
+    try{if(typeof reqRender==='function'){var rr=reqRender;reqRender=function(){var out=rr.apply(this,arguments);try{clamp();sync();}catch(_){}return out;};}}catch(_){}
+    try{if(typeof reqToggleType==='function'){var tt=reqToggleType;reqToggleType=function(){var out=tt.apply(this,arguments);try{clamp();sync();}catch(_){}return out;};}}catch(_){}
+    clamp();sync();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();})();
 </script><script id="phone-menu">
 (function(){var tb=document.querySelector('.topbar');if(!tb)return;var nav=tb.querySelector('.nav');var btn=document.createElement('button');btn.id='menuBtn';btn.type='button';btn.setAttribute('aria-expanded','false');btn.innerHTML='<span class="lbl">القائمة</span><span class="ic">&#9776;</span>';tb.insertBefore(btn,tb.firstChild);
 function lbl(){var a=nav.querySelector('button.active');btn.querySelector('.lbl').textContent=a?a.textContent:'القائمة'}
@@ -1035,92 +1122,4 @@ new MutationObserver(function(){if(!q){q=1;requestAnimationFrame(lab)}}).observe
 
 </script>
 <div id="dpSheet" class="dp-sheet hidden" role="dialog" aria-modal="true" aria-label="اختيار تاريخ الطلب"><div class="dp-card"><div class="dp-head"><div class="dp-title" id="dpTitle"></div><div class="dp-nav"><button type="button" id="dpPrev" aria-label="الشهر السابق">&rsaquo;</button><button type="button" id="dpNext" aria-label="الشهر التالي">&lsaquo;</button></div></div><div class="dp-hint" id="dpHint"></div><div class="dp-grid" id="dpGrid"></div><button type="button" class="dp-close" id="dpClose">إغلاق</button></div></div>
-</body></html>/* ===== منتقي تاريخ الطلب: كل أيام الشهر ظاهرة، ممنوع الكتابة، والنطاق مقفول ===== */
-;(function(){
-  var MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-  var DOW=['س','ح','ن','ث','ر','خ','ج'];
-  function $(id){return document.getElementById(id);}
-  function p2(n){return String(n).length<2?'0'+n:String(n);}
-  function toISO(y,m,d){return y+'-'+p2(m+1)+'-'+p2(d);}
-  function parseISO(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||''));return m?{y:+m[1],m:+m[2]-1,d:+m[3]}:null;}
-  function fmt(s){var p=parseISO(s);return p?p2(p.d)+'/'+p2(p.m+1)+'/'+p.y:'اختر التاريخ';}
-  function bounds(){var h=$('reqDate')||{};var rs=reqState||{};return {min:h.min||rs.weekMin||'',max:h.max||''};}
-  function msg(t){try{reqMsg(t,false);}catch(e){var el=$('reqStatus');if(el){el.textContent=t;el.className='error';}}}
-  function sync(){var h=$('reqDate'),t=$('reqDateTxt');if(!h||!t)return;t.textContent=h.value?fmt(h.value):'اختر التاريخ';t.style.color=h.value?'#111':'#6b7280';}
-  function clamp(){var h=$('reqDate');if(!h)return;var b=bounds();if(!h.value){h.value=b.max||'';return;}if(b.min&&h.value<b.min)h.value=b.min;if(b.max&&h.value>b.max)h.value=b.max;}
-  function monthHasAllowed(y,m,b){var last=new Date(Date.UTC(y,m+1,0)).getUTCDate();var lo=toISO(y,m,1),hi=toISO(y,m,last);if(b.min&&hi<b.min)return false;if(b.max&&lo>b.max)return false;return true;}
-  var cur=null;
-  function render(){
-    var b=bounds(),h=$('reqDate'),sel=(h&&h.value)||b.max,p=parseISO(sel)||parseISO(b.max);
-    if(!p)return;
-    if(!cur)cur={y:p.y,m:p.m};
-    var y=cur.y,m=cur.m,grid=$('dpGrid');
-    $('dpTitle').textContent=MONTHS[m]+' '+y;
-    $('dpPrev').disabled=!monthHasAllowed(y,m-1<0?11:m-1,b);
-    $('dpNext').disabled=!monthHasAllowed(y,m+1>11?0:m+1,b);
-    if($('dpPrev').disabled===false){var py=m-1<0?11:m-1;/*noop*/}
-    var last=new Date(Date.UTC(y,m+1,0)).getUTCDate(),firstDow=new Date(Date.UTC(y,m,1)).getUTCDay();
-    var offset=(firstDow+1)%7;
-    var html='';
-    DOW.forEach(function(d){html+='<div class="dp-dow">'+d+'</div>';});
-    for(var i=0;i<offset;i++)html+='<div class="dp-cell dp-empty"></div>';
-    for(var day=1;day<=last;day++){
-      var dISO=toISO(y,m,day);
-      var ok=(!b.min||dISO>=b.min)&&(!b.max||dISO<=b.max);
-      var cls='dp-cell '+(ok?'dp-on':'dp-off');
-      if(b.max&&dISO===b.max)cls+=' dp-today';
-      if(h&&dISO===h.value)cls+=' dp-sel';
-      html+='<div class="'+cls+'" data-iso="'+dISO+'"'+(ok?'':' aria-disabled="true"')+'>'+day+'</div>';
-    }
-    grid.innerHTML=html;
-    $('dpHint').textContent='المسموح: '+(b.min?fmt(b.min):'—')+' إلى '+(b.max?fmt(b.max):'—');
-    Array.prototype.forEach.call(grid.querySelectorAll('.dp-on'),function(c){
-      c.addEventListener('click',function(){
-        var hh=$('reqDate');if(!hh)return;
-        hh.value=c.getAttribute('data-iso');sync();close();
-        try{reqMsg('');}catch(e){}
-      });
-    });
-  }
-  function open(){
-    var h=$('reqDate');if(!h)return;
-    var b=bounds();
-    if(!h.value&&b.max)h.value=b.max;
-    var p=parseISO(h.value)||parseISO(b.max);
-    cur=p?{y:p.y,m:p.m}:null;
-    $('dpSheet').classList.remove('hidden');
-    render();
-    setTimeout(function(){$('dpClose').focus();},30);
-  }
-  function close(){$('dpSheet').classList.add('hidden');}
-  function prevMonth(){var m=cur.m-1,y=cur.y;if(m<0){m=11;y--;}cur={y:y,m:m};render();}
-  function nextMonth(){var m=cur.m+1,y=cur.y;if(m>11){m=0;y++;}cur={y:y,m:m};render();}
-  function check(){
-    var h=$('reqDate'),b=bounds();
-    if(!h||!h.value){msg('اختر يوم الطلب أولًا.');return false;}
-    if((b.min&&h.value<b.min)||(b.max&&h.value>b.max)){
-      msg('التاريخ خارج النطاق المسموح ('+(b.min?fmt(b.min):'—')+' إلى '+(b.max?fmt(b.max):'—')+'). اختر يومًا من الأيام المتاحة.');
-      return false;
-    }
-    return true;
-  }
-  function init(){
-    if(!$('reqDateBtn')||!$('dpSheet'))return;
-    $('reqDateBtn').addEventListener('click',open);
-    $('dpClose').addEventListener('click',close);
-    $('dpPrev').addEventListener('click',prevMonth);
-    $('dpNext').addEventListener('click',nextMonth);
-    $('dpSheet').addEventListener('click',function(e){if(e.target&&e.target.id==='dpSheet')close();});
-    document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
-    var f=$('reqForm');
-    if(f&&f.onsubmit){var orig=f.onsubmit;f.onsubmit=function(e){
-      if(!check()){if(e){e.preventDefault();e.stopImmediatePropagation();}return false;}
-      return orig.apply(this,arguments);
-    };}
-    try{if(typeof reqRender==='function'){var rr=reqRender;reqRender=function(){var out=rr.apply(this,arguments);try{clamp();sync();}catch(_){}return out;};}}catch(_){}
-    try{if(typeof reqToggleType==='function'){var tt=reqToggleType;reqToggleType=function(){var out=tt.apply(this,arguments);try{clamp();sync();}catch(_){}return out;};}}catch(_){}
-    clamp();sync();
-  }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-})();
-
+</body></html>
